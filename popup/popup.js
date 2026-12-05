@@ -1,147 +1,240 @@
 // ============================================================
-// Page Summarizer — Popup Script
-// Sends "summarize" to background, displays live progress
+// Gistify v2 — Popup Script
+// Consent gate → live 5-step progress → safe DOM summary view
 // ============================================================
 
 const STEP_ICONS = {
   pending: '○',
   running: '◌',
-  done:    '✓',
-  error:   '✕'
+  done: '✓',
+  skipped: '–',
+  error: '✕'
 };
 
-document.addEventListener('DOMContentLoaded', async () => {
-  // Check if API key is set for the current provider
-  const settings = await browser.storage.local.get({
-    provider: 'gemini',
-    apiKey_groq: '',
-    apiKey_openai: '',
-    apiKey_gemini: ''
-  });
+let currentPreview = null;
 
-  const apiKey = settings[`apiKey_${settings.provider}`];
-
-  if (!apiKey) {
-    document.getElementById('progress-view').style.display = 'none';
-    document.getElementById('setup-view').style.display = 'block';
-    document.getElementById('open-settings').addEventListener('click', () => {
-      browser.runtime.openOptionsPage();
-    });
-    return;
-  }
-
-  // Check if there's an operation already in progress (popup was reopened)
-  try {
-    const response = await browser.runtime.sendMessage({ action: 'getStatus' });
-    if (response && response.operation && response.operation.status === 'running') {
-      updateUI(response.operation);
-      // Don't start a new one — just listen for updates
-      return;
-    }
-    if (response && response.operation && response.operation.status === 'complete') {
-      // Show the last result if the tab URL matches
-      const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-      if (response.operation.tabUrl === tab.url) {
-        updateUI(response.operation);
-        return;
-      }
-    }
-  } catch { /* background not ready yet, proceed */ }
-
-  // Start summarization for the active tab
-  const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-
-  browser.runtime.sendMessage({
-    action: 'summarize',
-    tab: { id: tab.id, url: tab.url, title: tab.title, incognito: tab.incognito }
-  });
-});
-
-// Listen for progress updates from background script
-browser.runtime.onMessage.addListener((message) => {
-  if (message.action === 'progress') {
-    updateUI(message.operation);
-  }
-});
-
-function updateUI(operation) {
-  // Update each step's icon and class
-  for (const [stepName, stepData] of Object.entries(operation.steps)) {
-    const stepEl = document.querySelector(`.step[data-step="${stepName}"]`);
-    if (!stepEl) continue;
-
-    // Remove old state classes, add current
-    stepEl.className = `step ${stepData.status}`;
-    const indicator = stepEl.querySelector('.step-indicator');
-    indicator.textContent = STEP_ICONS[stepData.status] || '○';
-  }
-
-  // Show summary when available
-  if (operation.summary) {
-    renderSummary(operation.summary);
-  }
-
-  // Show error
-  if (operation.error) {
-    const errorSection = document.getElementById('error-section');
-    document.getElementById('error-message').textContent = operation.error;
-    errorSection.style.display = 'flex';
+function showView(viewId) {
+  const views = ['setup-view', 'blocked-view', 'confirm-view', 'progress-view'];
+  for (const id of views) {
+    document.getElementById(id).style.display = id === viewId ? 'flex' : 'none';
   }
 }
 
-function renderSummary(summary) {
-  const section  = document.getElementById('summary-section');
-  const content  = document.getElementById('summary-content');
-  const tagsEl   = document.getElementById('summary-tags');
+async function loadPreview() {
+  const preview = await browser.runtime.sendMessage({ action: 'getPreview' });
+  currentPreview = preview;
 
-  let html = '';
+  const privateBadge = document.getElementById('private-badge');
+  privateBadge.style.display = preview.tab && preview.tab.incognito ? 'inline-block' : 'none';
 
+  if (!preview.configured) {
+    document.getElementById('setup-text').textContent =
+      `Configure the following in Settings to get started: ${preview.missingConfig.join(', ')}.`;
+    showView('setup-view');
+    return;
+  }
+
+  if (!preview.allowed) {
+    document.getElementById('blocked-text').textContent =
+      preview.blockedReason || 'This page cannot be summarized.';
+    showView('blocked-view');
+    return;
+  }
+
+  // If there is already a running or completed operation for this exact tab URL, show it
+  if (preview.operation) {
+    showView('progress-view');
+    updateUI(preview.operation);
+    return;
+  }
+
+  // Populate consent gate preview
+  document.getElementById('preview-title').textContent = preview.tab.title || 'Untitled';
+  document.getElementById('preview-domain').textContent = preview.tab.domain;
+  document.getElementById('preview-provider').textContent = preview.provider.name;
+  document.getElementById('preview-repo').textContent = `GitHub: ${preview.repoDisplay}`;
+
+  const topicSelect = document.getElementById('topic-override');
+  topicSelect.innerHTML = '';
+  const autoOpt = document.createElement('option');
+  autoOpt.value = '';
+  autoOpt.textContent = 'Auto-classify with AI';
+  topicSelect.appendChild(autoOpt);
+
+  for (const topic of preview.topics || DEFAULT_TOPICS) {
+    const opt = document.createElement('option');
+    opt.value = topic;
+    opt.textContent = topic;
+    topicSelect.appendChild(opt);
+  }
+
+  const permWarn = document.getElementById('permission-warning');
+  const startBtn = document.getElementById('start-summarize');
+  if (!preview.hasHostPermissions) {
+    permWarn.style.display = 'flex';
+    startBtn.disabled = true;
+  } else {
+    permWarn.style.display = 'none';
+    startBtn.disabled = false;
+  }
+
+  showView('confirm-view');
+}
+
+function startSummarization({ allowFallback = false } = {}) {
+  const topicOverride = document.getElementById('topic-override').value || '';
+  document.getElementById('error-section').style.display = 'none';
+  document.getElementById('summary-section').style.display = 'none';
+  showView('progress-view');
+
+  browser.runtime.sendMessage({
+    action: 'summarize',
+    topicOverride,
+    allowFallback
+  });
+}
+
+function updateUI(operation) {
+  for (const [stepName, stepData] of Object.entries(operation.steps || {})) {
+    const stepEl = document.querySelector(`.step[data-step="${stepName}"]`);
+    if (!stepEl) continue;
+
+    stepEl.className = `step ${stepData.status}`;
+    const indicator = stepEl.querySelector('.step-indicator');
+    indicator.textContent = STEP_ICONS[stepData.status] || '○';
+
+    const noteEl = stepEl.querySelector('.step-note');
+    noteEl.textContent = stepData.note || '';
+  }
+
+  if (operation.summary) {
+    renderSummary(operation.summary, operation.githubUrl);
+  }
+
+  const errorSection = document.getElementById('error-section');
+  if (operation.error) {
+    document.getElementById('error-message').textContent = operation.error;
+    document.getElementById('retry-fallback-btn').style.display = operation.needsFallback
+      ? 'inline-flex'
+      : 'none';
+    errorSection.style.display = 'flex';
+  } else {
+    errorSection.style.display = 'none';
+  }
+}
+
+function appendListSection(container, heading, items) {
+  if (!Array.isArray(items) || items.length === 0) return;
+
+  const h3 = document.createElement('h3');
+  h3.textContent = heading;
+  container.appendChild(h3);
+
+  const ul = document.createElement('ul');
+  for (const item of items) {
+    const li = document.createElement('li');
+    li.textContent = item;
+    ul.appendChild(li);
+  }
+  container.appendChild(ul);
+}
+
+function renderSummary(summary, githubUrl) {
+  const section = document.getElementById('summary-section');
+  const content = document.getElementById('summary-content');
+  const tagsEl = document.getElementById('summary-tags');
+  const topicEl = document.getElementById('summary-topic');
+  const githubLink = document.getElementById('github-link');
+
+  topicEl.textContent = summary.topic || 'other';
+
+  content.innerHTML = '';
   if (summary.summary) {
-    html += `<p>${escapeHtml(summary.summary)}</p>`;
+    const p = document.createElement('p');
+    p.textContent = summary.summary;
+    content.appendChild(p);
   }
 
-  if (summary.key_insights && summary.key_insights.length) {
-    html += '<h3>Key Insights</h3><ul>';
-    summary.key_insights.forEach(i => { html += `<li>${escapeHtml(i)}</li>`; });
-    html += '</ul>';
-  }
+  appendListSection(content, 'Key Insights', summary.key_insights);
+  appendListSection(content, 'Notable Opinions', summary.notable_opinions);
+  appendListSection(content, 'Highlights', summary.highlights);
 
-  if (summary.notable_opinions && summary.notable_opinions.length) {
-    html += '<h3>Notable Opinions</h3><ul>';
-    summary.notable_opinions.forEach(o => { html += `<li>${escapeHtml(o)}</li>`; });
-    html += '</ul>';
-  }
-
-  if (summary.highlights && summary.highlights.length) {
-    html += '<h3>Highlights</h3><ul>';
-    summary.highlights.forEach(h => { html += `<li>${escapeHtml(h)}</li>`; });
-    html += '</ul>';
-  }
-
-  content.innerHTML = html;
-
-  // Tags
   tagsEl.innerHTML = '';
-  if (summary.tags && summary.tags.length) {
-    summary.tags.forEach(tag => {
+  if (Array.isArray(summary.tags)) {
+    for (const tag of summary.tags) {
       const el = document.createElement('span');
       el.className = 'tag';
       el.textContent = `#${tag.replace(/^#/, '')}`;
       tagsEl.appendChild(el);
-    });
+    }
   }
 
-  section.style.display = 'block';
+  if (githubUrl && /^https:\/\/github\.com\//.test(githubUrl)) {
+    githubLink.href = githubUrl;
+    githubLink.style.display = 'inline-flex';
+  } else {
+    githubLink.style.display = 'none';
+  }
+
+  section.style.display = 'flex';
 }
 
-function escapeHtml(text) {
-  const div = document.createElement('div');
-  div.textContent = text;
-  return div.innerHTML;
-}
+// --------------- Event Listeners ---------------
 
-// Settings link
-document.getElementById('settings-link').addEventListener('click', (e) => {
-  e.preventDefault();
-  browser.runtime.openOptionsPage();
+document.addEventListener('DOMContentLoaded', () => {
+  loadPreview().catch((err) => {
+    document.getElementById('blocked-text').textContent =
+      err && err.message ? err.message : 'Unable to initialize Gistify.';
+    showView('blocked-view');
+  });
+
+  document.getElementById('open-settings').addEventListener('click', () => {
+    browser.runtime.openOptionsPage();
+  });
+
+  document.getElementById('settings-link').addEventListener('click', (e) => {
+    e.preventDefault();
+    browser.runtime.openOptionsPage();
+  });
+
+  document.getElementById('grant-permissions').addEventListener('click', async () => {
+    if (!currentPreview || !currentPreview.requiredOrigins) return;
+    const granted = await browser.permissions.request({
+      origins: currentPreview.requiredOrigins
+    });
+    if (granted) {
+      await loadPreview();
+    }
+  });
+
+  document.getElementById('start-summarize').addEventListener('click', () => {
+    startSummarization({ allowFallback: false });
+  });
+
+  document.getElementById('retry-fallback-btn').addEventListener('click', () => {
+    startSummarization({ allowFallback: true });
+  });
+
+  document.getElementById('retry-btn').addEventListener('click', async () => {
+    await browser.runtime.sendMessage({ action: 'resetTab' });
+    await loadPreview();
+  });
+
+  document.getElementById('resummarize-btn').addEventListener('click', async () => {
+    await browser.runtime.sendMessage({ action: 'resetTab' });
+    await loadPreview();
+  });
+});
+
+browser.runtime.onMessage.addListener((message) => {
+  if (
+    message &&
+    message.action === 'progress' &&
+    currentPreview &&
+    currentPreview.tab &&
+    message.tabId === currentPreview.tab.id
+  ) {
+    showView('progress-view');
+    updateUI(message.operation);
+  }
 });

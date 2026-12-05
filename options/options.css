@@ -1,21 +1,22 @@
 /* ============================================================
-   Page Summarizer — Options Page Styles
-   Matches the popup's dark glassmorphism aesthetic
+   Gistify v2 — Responsive Options Page Styles
+   Desktop & Firefox for Android friendly
    ============================================================ */
 
 :root {
   --bg-primary: #0f0f14;
   --bg-secondary: #1a1a24;
-  --bg-card: rgba(30, 30, 44, 0.8);
-  --bg-input: rgba(20, 20, 32, 0.9);
+  --bg-card: rgba(30, 30, 44, 0.85);
+  --bg-input: rgba(20, 20, 32, 0.95);
   --border: rgba(255, 255, 255, 0.08);
   --border-focus: rgba(124, 106, 255, 0.5);
   --text-primary: #e8e8ed;
-  --text-secondary: #8888a0;
-  --text-muted: #55556a;
+  --text-secondary: #9a9ab4;
+  --text-muted: #66667e;
   --accent: #7c6aff;
   --accent-glow: rgba(124, 106, 255, 0.3);
   --success: #34d399;
+  --error: #f87171;
   --radius: 12px;
   --radius-sm: 8px;
 }
@@ -35,18 +36,18 @@ body {
   min-height: 100vh;
   display: flex;
   justify-content: center;
-  padding: 40px 20px;
+  padding: 24px 16px 48px;
 }
 
 .container {
   width: 100%;
-  max-width: 560px;
+  max-width: 600px;
 }
 
 /* ---- Header ---- */
 
 header {
-  margin-bottom: 32px;
+  margin-bottom: 24px;
 }
 
 .logo {
@@ -71,7 +72,7 @@ header {
 }
 
 .subtitle {
-  margin-top: 8px;
+  margin-top: 6px;
   font-size: 13px;
   color: var(--text-secondary);
 }
@@ -82,9 +83,8 @@ header {
   background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  padding: 24px;
-  margin-bottom: 20px;
-  backdrop-filter: blur(12px);
+  padding: 20px;
+  margin-bottom: 18px;
 }
 
 .section h2 {
@@ -93,13 +93,25 @@ header {
   color: var(--accent);
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  margin-bottom: 20px;
+  margin-bottom: 16px;
 }
 
 /* ---- Fields ---- */
 
+.field-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+@media (max-width: 520px) {
+  .field-row {
+    grid-template-columns: 1fr;
+  }
+}
+
 .field {
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 
 .field:last-child {
@@ -119,22 +131,28 @@ input[type="password"],
 select,
 textarea {
   width: 100%;
+  min-height: 44px;
   padding: 10px 14px;
   background: var(--bg-input);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   color: var(--text-primary);
-  font-size: 13px;
+  font-size: 13.5px;
   font-family: inherit;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
   outline: none;
+}
+
+textarea {
+  resize: vertical;
+  min-height: 68px;
 }
 
 input:focus,
 select:focus,
 textarea:focus {
   border-color: var(--border-focus);
-  box-shadow: 0 0 0 3px rgba(124, 106, 255, 0.1);
+  box-shadow: 0 0 0 3px rgba(124, 106, 255, 0.12);
 }
 
 .input-group {
@@ -151,9 +169,10 @@ textarea:focus {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   color: var(--text-muted);
-  padding: 0 12px;
+  min-width: 44px;
+  min-height: 44px;
   cursor: pointer;
-  font-size: 14px;
+  font-size: 15px;
   transition: all 0.2s ease;
 }
 
@@ -176,6 +195,21 @@ select option {
   color: var(--text-primary);
 }
 
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  min-height: 36px;
+  margin-bottom: 0;
+}
+
+.checkbox-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--accent);
+}
+
 small {
   display: block;
   margin-top: 6px;
@@ -193,28 +227,59 @@ small a:hover {
 }
 
 small code {
-  background: rgba(124, 106, 255, 0.1);
+  background: rgba(124, 106, 255, 0.12);
   padding: 1px 6px;
   border-radius: 4px;
   font-size: 11px;
   color: var(--accent);
 }
 
+/* ---- Status Banner ---- */
+
+.inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.status-banner {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.status-banner.ok {
+  background: rgba(52, 211, 153, 0.1);
+  border: 1px solid rgba(52, 211, 153, 0.25);
+  color: var(--success);
+}
+
+.status-banner.err {
+  background: rgba(248, 113, 113, 0.1);
+  border: 1px solid rgba(248, 113, 113, 0.25);
+  color: var(--error);
+}
+
 /* ---- Actions ---- */
 
 .actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 16px;
+  gap: 12px;
 }
 
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 10px 24px;
+  min-height: 44px;
+  padding: 10px 20px;
   border-radius: var(--radius-sm);
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
   cursor: pointer;
   transition: all 0.2s ease;
@@ -230,8 +295,37 @@ small code {
 
 .btn-primary:hover {
   background: #6a58ee;
-  box-shadow: 0 4px 20px var(--accent-glow);
-  transform: translateY(-1px);
+}
+
+.btn-secondary {
+  background: rgba(124, 106, 255, 0.14);
+  color: var(--text-primary);
+  border: 1px solid rgba(124, 106, 255, 0.35);
+}
+
+.btn-secondary:hover {
+  background: rgba(124, 106, 255, 0.24);
+}
+
+.btn-ghost {
+  background: transparent;
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+}
+
+.btn-ghost:hover {
+  color: var(--text-primary);
+  border-color: var(--border-focus);
+}
+
+.btn-danger {
+  background: rgba(248, 113, 113, 0.1);
+  color: var(--error);
+  border: 1px solid rgba(248, 113, 113, 0.25);
+}
+
+.btn-danger:hover {
+  background: rgba(248, 113, 113, 0.2);
 }
 
 .save-status {

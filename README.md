@@ -1,6 +1,6 @@
 # Gistify ✨
 
-**Gistify** is a fast, AI-powered browser extension for Firefox that helps you capture the essence of any article on the web. With a single click, it extracts the article's text, generates a smart summary using your favorite LLM provider, bookmarks the page, and downloads a clean Markdown (`.md`) file of the summary right to your computer.
+**Gistify** is a fast, AI-powered Firefox WebExtension (Manifest V3) for **Firefox Desktop** and **Firefox for Android**. With one deliberate click, it extracts the article, generates a structured summary and topic classification using your own LLM API key, commits a sanitized Markdown file with YAML frontmatter to your **private GitHub repository**, updates a central `INDEX.md` for on-demand LLM ingestion, and bookmarks the page in Firefox.
 
 <div align="center">
   <img src="icons/icon-96.png" alt="Gistify Logo" width="96" height="96">
@@ -8,38 +8,31 @@
 
 ## Features
 
-- 🧠 **AI Summaries:** Automatically generates concise summaries, key insights, notable opinions, and highlights.
-- 🔌 **Bring Your Own Keys (BYOK):** Supports Google Gemini (Free), Groq (Free), and OpenAI. You stay in control of your API keys and usage.
-- 💾 **Markdown Downloads:** Saves beautiful, structured `.md` files straight to your `Downloads` folder for easy note-taking and archiving.
-- 🔖 **Auto-Bookmarking:** Automatically organizes summarized pages into a dedicated bookmarks folder.
-- 🕵️ **Privacy First:** Full support for Firefox Private Browsing mode (with proper configuration). All processing happens locally or directly via the LLM provider API.
+- 🧠 **Structured AI Summaries & Topic Classification:** Classifies articles into your custom topic folders (`summaries/<topic>/YYYY-MM-DD-slug.md`) with YAML frontmatter, key insights, notable opinions, highlights, and tags.
+- 🗂️ **GitHub-Backed Knowledge Base + `INDEX.md`:** Commits plain Markdown straight to a private GitHub repository and maintains a compact `INDEX.md` table so any LLM can triage and ingest your saved notes on demand.
+- 📱 **Firefox Desktop + Firefox for Android:** Built on Manifest V3 (`gecko` + `gecko_android` 131+) with a responsive UI and `gistify.config.json` repo-backed preference sync across devices.
+- 🛡️ **Security-First Workflow:** Explicit confirmation gate before sending any page content, URL & private-window guards, opt-in full-page fallback, sanitized Markdown output, and device-local secret storage.
+- 🔖 **Auto-Bookmarking (Desktop):** Bookmarks summarized pages into a Firefox-synced folder after save succeeds (gracefully skipped on Firefox for Android where the `bookmarks` extension API is unsupported).
 
-## Installation
+## Installation (Developer Mode)
 
-### Firefox (Developer Mode)
 1. Clone or download this repository.
 2. Open Firefox and navigate to `about:debugging#/runtime/this-firefox`.
-3. Click **Load Temporary Add-on...**
-4. Select the `manifest.json` file in the Gistify directory.
-5. The extension is now installed!
+3. Click **Load Temporary Add-on...** and select [manifest.json](manifest.json).
+4. Open Gistify's **Settings** page to enter your LLM API key and a fine-grained GitHub Personal Access Token scoped to your private summaries repository (`Contents: Read and write`).
 
-## Getting Started
+## Running Tests
 
-1. **Configure your API Key:** Click the Gistify icon in your toolbar, then click **Open Settings**. Select your preferred provider (e.g., Gemini 3.5 Flash) and paste in your API key. You can get free API keys from Google AI Studio or Groq.
-2. **Summarize a Page:** Navigate to any article or blog post you want to read. Click the Gistify extension icon, and the summarization process will begin. 
-3. **Enjoy your Notes:** Once completed, a Markdown file will be saved to your computer, and the page will be bookmarked!
+```bash
+node --test tests/*.test.js
+```
 
-## Configuration
+## Documentation
 
-You can customize Gistify's behavior via the extension's Settings page:
-- **Provider Selection:** Switch between Gemini, Groq, or OpenAI.
-- **Download Subfolder:** Choose where Markdown files are saved (default: `Downloads/PageSummaries`).
-- **Bookmark Folder:** Choose the name of the folder where bookmarks are stored (default: `Page Summaries`).
-
-## Development
-
-The provider list is dynamically driven by a single source of truth. To add a new LLM provider, simply edit `config/providers.js`. The UI and background script will update automatically.
+- [Implementation Plan](docs/PLAN.md)
+- [Techno-Functional Documentation](docs/TECHNO_FUNCTIONAL.md)
+- [Archived v1 Local-Downloads Docs](archive/v1-local-downloads/README.md)
 
 ## License
 
-MIT License. See the [LICENSE](LICENSE) file for more information.
+MIT License. See [LICENSE](LICENSE) for details.

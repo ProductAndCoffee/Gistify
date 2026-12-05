@@ -1,15 +1,21 @@
 {
-  "manifest_version": 2,
+  "manifest_version": 3,
   "name": "Gistify",
-  "version": "1.0.0",
-  "description": "Fast AI summaries and bookmarks for any page",
+  "version": "2.0.0",
+  "description": "Fast AI summaries classified by topic, saved to your GitHub repo, and bookmarked in Firefox",
   "permissions": [
     "activeTab",
+    "scripting",
     "bookmarks",
-    "downloads",
     "storage"
   ],
-  "browser_action": {
+  "host_permissions": [
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.groq.com/*",
+    "https://api.openai.com/*",
+    "https://api.github.com/*"
+  ],
+  "action": {
     "default_icon": {
       "48": "icons/icon-48.png",
       "96": "icons/icon-96.png"
@@ -24,11 +30,25 @@
   "background": {
     "scripts": [
       "config/providers.js",
+      "lib/markdown.js",
+      "lib/github.js",
       "background/background.js"
     ]
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none';"
   },
   "icons": {
     "48": "icons/icon-48.png",
     "96": "icons/icon-96.png"
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "gistify@gistify.local",
+      "strict_min_version": "131.0"
+    },
+    "gecko_android": {
+      "strict_min_version": "131.0"
+    }
   }
 }

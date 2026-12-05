@@ -2,6 +2,8 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Gistify</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
@@ -11,47 +13,114 @@
         <span class="logo-icon">✦</span>
         <h1>Gistify</h1>
       </div>
+      <span id="private-badge" class="badge badge-warn" style="display: none;">Private</span>
     </header>
 
-    <!-- Shown when no API key is configured -->
+    <!-- Shown when API key or GitHub config is missing -->
     <div id="setup-view" class="view" style="display: none;">
       <div class="setup-message">
         <span class="setup-icon">⚙️</span>
-        <p>Please configure your API key in the extension settings to get started.</p>
-        <button id="open-settings" class="btn btn-primary">Open Settings</button>
+        <p id="setup-text">Please configure your LLM API key and GitHub repository in Settings.</p>
+        <button id="open-settings" class="btn btn-primary btn-full">Open Settings</button>
       </div>
     </div>
 
-    <!-- Main progress & summary view -->
-    <div id="progress-view" class="view">
-      <div class="steps">
-        <div class="step" data-step="bookmark">
-          <span class="step-indicator">○</span>
-          <span class="step-label">Bookmarking page</span>
+    <!-- Shown when active tab is unsupported or blocked by privacy policy -->
+    <div id="blocked-view" class="view" style="display: none;">
+      <div class="setup-message">
+        <span class="setup-icon">🛡️</span>
+        <p id="blocked-text"></p>
+      </div>
+    </div>
+
+    <!-- Consent gate: preview before sending any page content -->
+    <div id="confirm-view" class="view" style="display: none;">
+      <div class="preview-card">
+        <div class="preview-title" id="preview-title"></div>
+        <div class="preview-meta">
+          <span id="preview-domain" class="meta-pill"></span>
+          <span id="preview-provider" class="meta-pill"></span>
+          <span id="preview-repo" class="meta-pill"></span>
         </div>
+      </div>
+
+      <div class="field">
+        <label for="topic-override">Topic Folder</label>
+        <select id="topic-override">
+          <option value="">Auto-classify with AI</option>
+        </select>
+      </div>
+
+      <div id="permission-warning" class="warn-box" style="display: none;">
+        <p>Host permissions for the LLM or GitHub API are currently disabled.</p>
+        <button id="grant-permissions" class="btn btn-secondary btn-full">Grant API Permissions</button>
+      </div>
+
+      <button id="start-summarize" class="btn btn-primary btn-full">Summarize &amp; Save to GitHub</button>
+    </div>
+
+    <!-- Main 5-step progress & summary view -->
+    <div id="progress-view" class="view" style="display: none;">
+      <div class="steps">
         <div class="step" data-step="extract">
           <span class="step-indicator">○</span>
-          <span class="step-label">Extracting content</span>
+          <div class="step-text">
+            <span class="step-label">Extracting article</span>
+            <span class="step-note"></span>
+          </div>
         </div>
         <div class="step" data-step="summarize">
           <span class="step-indicator">○</span>
-          <span class="step-label">Summarizing with AI</span>
+          <div class="step-text">
+            <span class="step-label">Summarizing &amp; classifying</span>
+            <span class="step-note"></span>
+          </div>
         </div>
         <div class="step" data-step="save">
           <span class="step-indicator">○</span>
-          <span class="step-label">Saving summary</span>
+          <div class="step-text">
+            <span class="step-label">Committing Markdown to GitHub</span>
+            <span class="step-note"></span>
+          </div>
+        </div>
+        <div class="step" data-step="index">
+          <span class="step-indicator">○</span>
+          <div class="step-text">
+            <span class="step-label">Updating INDEX.md</span>
+            <span class="step-note"></span>
+          </div>
+        </div>
+        <div class="step" data-step="bookmark">
+          <span class="step-indicator">○</span>
+          <div class="step-text">
+            <span class="step-label">Bookmarking page</span>
+            <span class="step-note"></span>
+          </div>
         </div>
       </div>
 
       <div id="summary-section" class="summary-section" style="display: none;">
-        <h2>Summary</h2>
+        <div class="summary-header">
+          <h2>Summary</h2>
+          <span id="summary-topic" class="topic-pill"></span>
+        </div>
         <div id="summary-content" class="summary-content"></div>
         <div id="summary-tags" class="summary-tags"></div>
+        <div class="summary-actions">
+          <a id="github-link" class="btn btn-secondary btn-full" href="#" target="_blank" rel="noopener" style="display: none;">Open in GitHub ↗</a>
+          <button id="resummarize-btn" class="btn btn-ghost btn-full">Summarize Again</button>
+        </div>
       </div>
 
       <div id="error-section" class="error-section" style="display: none;">
         <span class="error-icon">⚠️</span>
-        <p id="error-message"></p>
+        <div class="error-body">
+          <p id="error-message"></p>
+          <div class="error-actions">
+            <button id="retry-fallback-btn" class="btn btn-secondary" style="display: none;">Use Full-Page Text</button>
+            <button id="retry-btn" class="btn btn-ghost">Try Again</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -60,6 +129,7 @@
     </footer>
   </div>
 
+  <script src="../config/providers.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Gistify — Settings</title>
   <link rel="stylesheet" href="options.css">
 </head>
@@ -12,10 +13,11 @@
         <span class="logo-icon">✦</span>
         <h1>Gistify Settings</h1>
       </div>
-      <p class="subtitle">Configure your AI provider and storage preferences</p>
+      <p class="subtitle">Configure your LLM provider, private GitHub repository, topics, and Firefox preferences</p>
     </header>
 
     <form id="settings-form">
+      <!-- LLM Provider -->
       <section class="section">
         <h2>LLM Provider</h2>
 
@@ -26,28 +28,89 @@
           </select>
         </div>
 
-        <!-- API key fields are built dynamically from config/providers.js -->
         <div id="api-key-fields"></div>
       </section>
 
+      <!-- GitHub Repository Storage -->
       <section class="section">
-        <h2>Storage</h2>
+        <h2>GitHub Repository Storage</h2>
 
-        <div class="field">
-          <label for="downloadFolder">Download Subfolder</label>
-          <input type="text" id="downloadFolder" name="downloadFolder" placeholder="PageSummaries">
-          <small>Files are saved to <code>{Downloads}/{subfolder}/</code></small>
+        <div class="field-row">
+          <div class="field">
+            <label for="githubOwner">GitHub Owner / Username</label>
+            <input type="text" id="githubOwner" name="githubOwner" placeholder="your-username" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="githubRepo">Repository Name</label>
+            <input type="text" id="githubRepo" name="githubRepo" placeholder="page-summaries" autocomplete="off">
+          </div>
+        </div>
+
+        <div class="field-row">
+          <div class="field">
+            <label for="githubBranch">Branch</label>
+            <input type="text" id="githubBranch" name="githubBranch" placeholder="main" autocomplete="off">
+          </div>
+          <div class="field">
+            <label for="githubBasePath">Summaries Base Folder</label>
+            <input type="text" id="githubBasePath" name="githubBasePath" placeholder="summaries" autocomplete="off">
+          </div>
         </div>
 
         <div class="field">
-          <label for="bookmarkFolder">Bookmark Folder</label>
+          <label for="githubToken">Fine-Grained Personal Access Token</label>
+          <div class="input-group">
+            <input type="password" id="githubToken" name="githubToken" placeholder="github_pat_..." autocomplete="off">
+            <button type="button" class="btn-toggle-vis" id="toggle-gh-token" title="Toggle visibility">👁</button>
+          </div>
+          <small>
+            Stored locally on this device only. Create a fine-grained token scoped to this single repo with <code>Contents: Read and write</code> at
+            <a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">github.com/settings/tokens</a>.
+          </small>
+        </div>
+
+        <div class="inline-actions">
+          <button type="button" class="btn btn-secondary" id="test-github-btn">Test Connection</button>
+          <button type="button" class="btn btn-ghost" id="pull-config-btn">Pull Settings from Repo</button>
+        </div>
+        <div id="github-status" class="status-banner" style="display: none;"></div>
+      </section>
+
+      <!-- Topic Classification -->
+      <section class="section">
+        <h2>Topic Classification</h2>
+
+        <div class="field">
+          <label for="topics">Allowed Topic Folders (comma-separated)</label>
+          <textarea id="topics" name="topics" rows="2" placeholder="ai, engineering, product, finance, science, design, culture, other"></textarea>
+          <small>
+            Each summary is saved to <code>{baseFolder}/{topic}/YYYY-MM-DD-slug.md</code> and indexed in <code>INDEX.md</code>. Synced across Desktop &amp; Android via <code>gistify.config.json</code>.
+          </small>
+        </div>
+      </section>
+
+      <!-- Bookmarks & Privacy -->
+      <section class="section">
+        <h2>Bookmarks &amp; Privacy</h2>
+
+        <div class="field">
+          <label for="bookmarkFolder">Bookmark Folder (Firefox Desktop)</label>
           <input type="text" id="bookmarkFolder" name="bookmarkFolder" placeholder="Page Summaries">
-          <small>Bookmarks will be created under this folder name</small>
+          <small>Bookmarks are created on Firefox Desktop and sync to Android via Firefox Sync. (Firefox for Android does not expose the bookmarks API to extensions.)</small>
+        </div>
+
+        <div class="field checkbox-field">
+          <label class="checkbox-label" for="allowPrivateWindows">
+            <input type="checkbox" id="allowPrivateWindows" name="allowPrivateWindows">
+            <span>Allow summarizing pages in Private Windows</span>
+          </label>
+          <small>Off by default to prevent accidental submission of private browsing content to an LLM.</small>
         </div>
       </section>
 
       <div class="actions">
-        <button type="submit" class="btn btn-primary" id="save-btn">Save Settings</button>
+        <button type="submit" class="btn btn-primary" id="save-btn">Save &amp; Sync Settings</button>
+        <button type="button" class="btn btn-danger" id="clear-keys-btn">Clear Saved Keys</button>
         <span id="save-status" class="save-status"></span>
       </div>
     </form>
