@@ -1,0 +1,19 @@
+{
+  "name": "gistify-bookmark-job",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local background job that summarizes Firefox bookmarks into a Gistify Git repository",
+  "bin": {
+    "gistify-job": "./bin/gistify-job.js"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "linkedom": "^0.18.12"
+  }
+}

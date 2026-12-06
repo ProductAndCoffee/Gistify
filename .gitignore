@@ -1,2 +1,6 @@
 .DS_Store
 security-review-artifacts/
+bookmark-job/node_modules/
+bookmark-job/config.local.json
+
+
