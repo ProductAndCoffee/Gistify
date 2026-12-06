@@ -4,15 +4,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { parseCliArgs } = require('../lib/cli-args.js');
 const { loadConfig } = require('../lib/config.js');
+const { openRun, writeRunJSON } = require('../lib/history.js');
 const { runBookmarkJob } = require('../lib/runner.js');
 const { summarizeArticle } = require('../lib/summarize.js');
-
-function writeJSON(dir, name, data) {
-  const output = path.join(dir, name);
-  const temporary = output + '.tmp';
-  fs.writeFileSync(temporary, JSON.stringify(data));
-  fs.renameSync(temporary, output);
-}
 
 async function main() {
   const input = JSON.parse(fs.readFileSync(0, 'utf8'));
@@ -31,16 +25,18 @@ async function main() {
       return;
     }
 
+    const channel = openRun(runDir);
     const result = await runBookmarkJob({
       config: loadConfig(configPath, { apiKey }),
       cliArgs: parseCliArgs(args),
       windowReferenceTime: Number.isFinite(referenceTimeMs) ? new Date(referenceTimeMs) : undefined,
-      shouldStop: () => fs.existsSync(path.join(runDir, 'stop')),
-      onProgress: progress => writeJSON(runDir, 'progress.json', progress)
+      shouldStop: channel.shouldStop,
+      onProgress: channel.setProgress,
+      runId: path.basename(runDir)
     });
-    writeJSON(runDir, 'result.json', result);
+    writeRunJSON(runDir, 'result.json', result);
   } catch (error) {
-    if (runDir) writeJSON(runDir, 'result.json', { ...error.runResult, error: detail(error) });
+    if (runDir) writeRunJSON(runDir, 'result.json', { ...error.runResult, error: detail(error) });
     process.stderr.write(detail(error) + '\n');
     process.exitCode = 1;
   }

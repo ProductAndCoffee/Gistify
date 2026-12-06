@@ -24,12 +24,13 @@ struct RunOptions: Codable {
 }
 
 enum RunStatus: String, Codable {
-    case queued, running, completed, stopped, failed, offline, busy, warning
+    case queued, running, completed, stopped, failed, offline, busy, warning, historical
 
     var label: String {
         switch self {
         case .warning: "Needs attention"
         case .busy: "Skipped · already running"
+        case .historical: "Status unavailable"
         default: rawValue.capitalized
         }
     }
@@ -57,10 +58,31 @@ struct Run: Codable, Identifiable {
     var stats: RunStats?
     var note: String?
     var jobLog: String?
+    var source: String?
+    var kind: String?
+    var windowLabel: String?
+    var dryRun: Bool?
+    var legacyPath: String?
+
+    var sourceLabel: String {
+        if source == "cli" {
+            return trigger == "scheduled" ? "CLI schedule" : "Terminal"
+        }
+        return trigger == "scheduled" ? "App schedule" : "App"
+    }
+
+    var dateWindowLabel: String {
+        windowLabel ?? (source == "cli" && !options.all ? "Date range unavailable" : options.label)
+    }
+    var canRestart: Bool { source != "cli" && legacyPath == nil }
+    var canStop: Bool { effectiveStatus.active && kind != "retry" }
 
     var directory: URL { Store.runDirectory(id) }
     var metadata: URL { directory.appendingPathComponent("run.json") }
-    var console: URL { directory.appendingPathComponent("console.log") }
+    var console: URL {
+        if let legacyPath { return URL(fileURLWithPath: legacyPath) }
+        return directory.appendingPathComponent("console.log")
+    }
     var stop: URL { directory.appendingPathComponent("stop") }
     var progress: URL { directory.appendingPathComponent("progress.json") }
 

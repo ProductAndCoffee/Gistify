@@ -34,11 +34,13 @@ function pruneOldLogs(logDir, retentionDays = 30, nowMs = Date.now()) {
   return removed;
 }
 
-function createRunLogger({ logDir, retentionDays = 30, echo = true, now = new Date(), secret = '' }) {
+function createRunLogger({ logDir, retentionDays = 30, echo = true, now = new Date(), secret = '',
+  runId, onLog = () => {} }) {
   fs.mkdirSync(logDir, { recursive: true });
   const pruned = pruneOldLogs(logDir, retentionDays, now.getTime());
 
-  const fileName = `${formatLogTimestamp(now)}.log`;
+  const suffix = runId ? `-${runId}` : '';
+  const fileName = `${formatLogTimestamp(now)}${suffix}.log`;
   const logPath = path.join(logDir, fileName);
   const latestPath = path.join(logDir, 'latest.log');
   const lines = [];
@@ -46,6 +48,7 @@ function createRunLogger({ logDir, retentionDays = 30, echo = true, now = new Da
   function write(line) {
     const message = secret ? line.replaceAll(secret, '[redacted]') : line;
     lines.push(message);
+    onLog(message);
     if (echo) {
       process.stdout.write(`${message}\n`);
     }

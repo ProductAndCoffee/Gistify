@@ -39,6 +39,8 @@ async function runBookmarkJob({
   cliArgs,
   shouldStop = () => false,
   onProgress = () => {},
+  onLog,
+  runId,
   windowReferenceTime,
   deps = {}
 }) {
@@ -63,7 +65,9 @@ async function runBookmarkJob({
     retentionDays: config.logRetentionDays,
     echo,
     now,
-    secret: config.apiKey
+    secret: config.apiKey,
+    onLog,
+    runId
   });
 
   logger.write(`=== Gistify Bookmark Job ===`);
@@ -314,10 +318,7 @@ async function runBookmarkJob({
       `Summary: scanned=${stats.scanned} saved=${stats.saved} skipped=${stats.skipped} retrying=${stats.retrying} failed=${stats.failed} git="${stats.gitStatus}" duration=${durationSec}s`
     );
 
-    if (fatalProviderError) {
-      fatalProviderError.runResult = { stats, logPath: logger.logPath };
-      throw fatalProviderError;
-    }
+    if (fatalProviderError) throw fatalProviderError;
 
     if (config.notifyOnActivity && (stats.saved > 0 || stats.newMisses > 0)) {
       const msg = formatNotificationMessage({
@@ -331,7 +332,8 @@ async function runBookmarkJob({
     return { stats, stopped, logPath: logInfo.logPath };
   } catch (err) {
     logger.write(`[ERROR] ${err && err.message ? err.message : String(err)}`);
-    logger.flush();
+    const logInfo = logger.flush();
+    if (err instanceof Error) err.runResult = { stats, logPath: logInfo.logPath };
     throw err;
   } finally {
     if (lock) {

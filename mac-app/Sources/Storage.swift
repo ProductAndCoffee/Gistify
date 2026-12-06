@@ -9,6 +9,7 @@ enum Store {
         URL(fileURLWithPath: $0, isDirectory: true)
     } ?? home.appendingPathComponent("Library/Application Support/Gistify", isDirectory: true)
     static let config = root.appendingPathComponent("settings.json")
+    static let defaultCLIConfig = home.appendingPathComponent(".config/gistify-job/config.json")
     static let runs = root.appendingPathComponent("Runs", isDirectory: true)
     static let schedule = root.appendingPathComponent("schedule.json")
     static let workerLock = root.appendingPathComponent("worker.lock")
@@ -67,7 +68,7 @@ struct Provider: Decodable, Identifiable {
     static func find(_ id: String) -> Provider? { all.first { $0.id == id } }
 }
 
-struct Settings: Codable {
+struct Settings: Codable, Equatable {
     var firefoxProfilePath = ""
     var bookmarkFolder = "Digest"
     var repoPath = ""

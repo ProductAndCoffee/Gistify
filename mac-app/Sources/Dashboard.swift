@@ -37,10 +37,14 @@ private enum DateMode: String, CaseIterable, Identifiable {
 struct Dashboard: View {
     @State private var page = Page.dashboard
     @State private var settings = Store.read(Settings.self, at: Store.config) ?? Settings()
+    @State private var configured = Store.read(Settings.self, at: Store.config) != nil
+    @State private var pendingRun: RunOptions?
     @State private var schedule = SchedulePolicy.load()
     @State private var runs: [Run] = []
     @State private var selected: UUID?
-    @State private var legacyLog: URL?
+    @State private var archivedRuns: [Run] = []
+    @State private var lastArchiveScan = Date.distantPast
+    @State private var scannedJobLogs: Set<String> = []
     @State private var progress: ProgressUpdate?
     @State private var logContents = ""
     @State private var indexContents = ""
@@ -61,7 +65,6 @@ struct Dashboard: View {
     private var active: Run? { runs.first { $0.effectiveStatus.active } }
     private var latest: Run? { runs.first }
     private var selectedRun: Run? { runs.first { $0.id == selected } ?? latest }
-    private var configured: Bool { FileManager.default.fileExists(atPath: Store.config.path) }
     private var agentReady: Bool { scheduleStatus == .enabled }
 
     var body: some View {
@@ -111,6 +114,7 @@ struct Dashboard: View {
             VStack(spacing: 5) {
                 ForEach(Page.allCases, id: \.self) { item in
                     Button {
+                        if item != .settings { pendingRun = nil }
                         page = item
                         message = ""
                         refresh()
@@ -205,13 +209,12 @@ struct Dashboard: View {
             HStack(spacing: 8) {
                 Button { start(options()) } label: { Label("Run now", systemImage: "play.fill") }
                     .buttonStyle(.borderedProminent)
-                    .disabled(active != nil || !configured)
-                if let active {
+                    .disabled(active != nil)
+                if let active, active.canStop {
                     Button("Stop") { stop(active) }
                         .disabled(FileManager.default.fileExists(atPath: active.stop.path))
-                } else if let latest {
-                    Button("Restart") { start(latest.options) }
-                        .disabled(!configured)
+                } else if active == nil, let previous = runs.first(where: \.canRestart) {
+                    Button("Restart") { start(previous.options) }
                 }
             }
         }
@@ -281,10 +284,12 @@ struct Dashboard: View {
                         ProgressView().controlSize(.small)
                     }
                 } else {
-                    Text(run.options.label).font(.system(size: 14, weight: .semibold))
+                    Text(run.dateWindowLabel).font(.system(size: 14, weight: .semibold))
                     Text(run.createdAt.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(dim)
                     if let stats = run.stats { statsRow(stats) }
-                    if let note = run.note { Text(note).foregroundStyle(dim).textSelection(.enabled) }
+                    if let note = run.note, note != run.stats?.gitStatus {
+                        Text(note).foregroundStyle(dim).textSelection(.enabled)
+                    }
                 }
                 Button { inspect(run) } label: { Label("View run log", systemImage: "text.alignleft") }
                     .buttonStyle(.bordered)
@@ -306,42 +311,31 @@ struct Dashboard: View {
                             VStack(alignment: .leading, spacing: 5) {
                                 Text(run.createdAt.formatted(date: .abbreviated, time: .shortened))
                                     .font(.system(size: 12, weight: .semibold))
-                                Text("\(run.trigger.capitalized) · \(run.options.label)")
+                                Text("\(run.sourceLabel) · \(run.dateWindowLabel)")
                                     .font(.system(size: 11)).foregroundStyle(dim).lineLimit(1)
-                                statusBadge(run.effectiveStatus)
+                                HStack {
+                                    statusBadge(run.effectiveStatus)
+                                    if run.dryRun == true {
+                                        Text("Dry run").font(.system(size: 10)).foregroundStyle(dim)
+                                    }
+                                }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(10)
-                            .background(legacyLog == nil && selectedRun?.id == run.id ? accent.opacity(0.13) : surface,
+                            .background(selectedRun?.id == run.id ? accent.opacity(0.13) : surface,
                                         in: RoundedRectangle(cornerRadius: 8))
                         }
                         .buttonStyle(.plain)
-                    }
-                    if !earlierLogs.isEmpty {
-                        Text("Earlier CLI logs").font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(dim).padding(.top, 10)
-                        ForEach(earlierLogs, id: \.self) { log in
-                            Button(log.deletingPathExtension().lastPathComponent) {
-                                legacyLog = log
-                                refresh()
-                            }
-                            .buttonStyle(.plain)
-                            .font(.system(size: 11, design: .monospaced))
-                            .padding(6)
-                            .foregroundStyle(legacyLog == log ? accent : dim)
-                        }
                     }
                 }
                 .padding(14)
             }
             .frame(minWidth: 205, idealWidth: 240, maxWidth: 276)
             VStack(alignment: .leading, spacing: 0) {
-                if let log = legacyLog {
-                    logHeading(log.lastPathComponent, url: log)
-                } else if let run = selectedRun {
-                    logHeading("Run log", url: run.console)
+                if let run = selectedRun {
+                    logHeading(run)
                     if let stats = run.stats { statsRow(stats).padding(.horizontal, 18).padding(.bottom, 11) }
-                    if let note = run.note {
+                    if let note = run.note, note != run.stats?.gitStatus {
                         Text(note).font(.system(size: 12)).foregroundStyle(dim)
                             .textSelection(.enabled).padding([.horizontal, .bottom], 14)
                     }
@@ -361,22 +355,18 @@ struct Dashboard: View {
         }
     }
 
-    private func logHeading(_ title: String, url: URL) -> some View {
+    private func logHeading(_ run: Run) -> some View {
         HStack {
-            Text(title).font(.headline)
+            Text(run.effectiveStatus.active ? "Live log" : "Run log").font(.headline)
             Spacer()
-            Button("Reveal log") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
-                .disabled(!FileManager.default.fileExists(atPath: url.path))
+            if run.canStop {
+                Button("Stop") { stop(run) }
+                    .disabled(FileManager.default.fileExists(atPath: run.stop.path))
+            }
+            Button("Reveal log") { NSWorkspace.shared.activateFileViewerSelecting([run.console]) }
+                .disabled(!FileManager.default.fileExists(atPath: run.console.path))
         }
         .padding(16)
-    }
-
-    private var earlierLogs: [URL] {
-        let directory = URL(fileURLWithPath: settings.logDir)
-        let known = Set(runs.compactMap(\.jobLog))
-        return ((try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? [])
-            .filter { $0.pathExtension == "log" && $0.lastPathComponent != "latest.log" && !known.contains($0.path) }
-            .sorted { $0.lastPathComponent > $1.lastPathComponent }
     }
 
     private var repository: some View {
@@ -436,6 +426,10 @@ struct Dashboard: View {
                 Spacer()
                 Button("Import CLI settings…") { importSettings() }
             }
+            if let pendingRun {
+                Label("Pending run · \(pendingRun.label)", systemImage: "play.circle")
+                    .foregroundStyle(accent)
+            }
             VStack(alignment: .leading, spacing: 12) {
                 sectionTitle("Firefox", "globe")
                 folderField("Profile folder", value: $settings.firefoxProfilePath) {
@@ -491,7 +485,7 @@ struct Dashboard: View {
             }
             .panel()
             HStack {
-                Button("Save settings") { saveSettings() }
+                Button(pendingRun == nil ? "Save settings" : "Save settings and run") { saveSettings() }
                     .buttonStyle(.borderedProminent)
                     .disabled(active != nil || cloning)
                 if !message.isEmpty { Text(message).font(.system(size: 12)).foregroundStyle(dim) }
@@ -530,11 +524,14 @@ struct Dashboard: View {
     }
 
     private func statsRow(_ stats: RunStats) -> some View {
-        HStack(spacing: 16) {
-            Text("\(stats.scanned) scanned")
-            Text("\(stats.saved) saved").foregroundStyle(mint)
-            Text("\(stats.skipped) skipped")
-            Text("\(stats.retrying + stats.failed) missed")
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 16) {
+                Text("\(stats.scanned) scanned")
+                Text("\(stats.saved) saved").foregroundStyle(mint)
+                Text("\(stats.skipped) skipped")
+                Text("\(stats.retrying + stats.failed) missed")
+            }
+            Text("Git · \(stats.gitStatus)").textSelection(.enabled)
         }
         .font(.system(size: 11, weight: .medium, design: .monospaced))
         .foregroundStyle(dim)
@@ -572,11 +569,33 @@ struct Dashboard: View {
             if let since = options.since, let until = options.until, since > until {
                 throw AppError("The start date must be on or before the end date.")
             }
-            let run = try Worker.start(options)
-            selected = run.id
-            legacyLog = nil
-            refresh()
+            let saved = Store.read(Settings.self, at: Store.config)
+            if let saved, let key = try Secrets.key(for: saved.provider), !key.isEmpty {
+                try launch(options)
+                return
+            }
+
+            pendingRun = options
+            page = .settings
+            if saved == nil, settings == Settings(), providerKey.isEmpty, githubToken.isEmpty,
+               FileManager.default.isReadableFile(atPath: Store.defaultCLIConfig.path) {
+                message = "Review your setup, then save to start the run."
+                try loadCLISettings(Store.defaultCLIConfig)
+                message = "Your CLI settings are ready to review. Save them to start the run."
+            } else {
+                message = saved == nil
+                    ? "Connect your workspace and save to start the run."
+                    : "Enter an API key and save to start the run."
+            }
         }
+    }
+
+    private func launch(_ options: RunOptions) throws {
+        let run = try Worker.start(options)
+        pendingRun = nil
+        selected = run.id
+        page = .dashboard
+        refresh()
     }
 
     private func stop(_ run: Run) {
@@ -588,20 +607,27 @@ struct Dashboard: View {
 
     private func inspect(_ run: Run) {
         selected = run.id
-        legacyLog = nil
         page = .runs
         refresh()
     }
 
     private func refresh() {
-        runs = Store.history()
+        configured = Store.read(Settings.self, at: Store.config) != nil
+        let recorded = Store.history()
+        let jobLogs = Set(recorded.compactMap(\.jobLog))
+        if Date().timeIntervalSince(lastArchiveScan) >= 5 || jobLogs != scannedJobLogs {
+            archivedRuns = Store.legacyHistory(logDirectory: settings.logDir, excluding: recorded)
+            scannedJobLogs = jobLogs
+            lastArchiveScan = .now
+        }
+        runs = (recorded + archivedRuns).sorted { $0.createdAt > $1.createdAt }
         scheduleStatus = service.status
         let storedSchedule = SchedulePolicy.load()
         schedule.enabled = storedSchedule.enabled
         schedule.next = storedSchedule.next
         progress = active.flatMap { Store.read(ProgressUpdate.self, at: $0.progress) }
         if page == .runs {
-            logContents = (legacyLog ?? selectedRun?.console).map { Store.tail($0) } ?? ""
+            logContents = selectedRun.map { Store.tail($0.console) } ?? ""
         }
         if page == .repository, !settings.repoPath.isEmpty {
             let file = URL(fileURLWithPath: settings.repoPath).appendingPathComponent("INDEX.md")
@@ -636,16 +662,21 @@ struct Dashboard: View {
     private func importSettings() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
-        panel.directoryURL = Store.home.appendingPathComponent(".config/gistify-job")
+        panel.directoryURL = Store.defaultCLIConfig.deletingLastPathComponent()
         guard panel.runModal() == .OK, let url = panel.url else { return }
         perform {
-            let imported = try Settings.importCLI(url)
-            settings = imported.0
-            githubToken = ""
-            checkKey()
-            providerKey = imported.1
-            message = "Review the imported settings, then save."
+            try loadCLISettings(url)
+            message = pendingRun == nil ? "Review the imported settings, then save." : "Review the imported settings, then save to start the run."
         }
+    }
+
+    private func loadCLISettings(_ url: URL) throws {
+        let imported = try Settings.importCLI(url)
+        settings = imported.0
+        githubToken = ""
+        checkKey()
+        providerKey = imported.1
+        lastArchiveScan = .distantPast
     }
 
     private var providerSelection: Binding<String> {
@@ -687,13 +718,18 @@ struct Dashboard: View {
             try settings.validate()
             let key = try cleanSecret(providerKey)
             if !key.isEmpty { try Secrets.save(key, for: settings.provider) }
+            if pendingRun != nil, try Secrets.key(for: settings.provider)?.isEmpty != false {
+                throw AppError("Enter an API key for the selected provider before starting the run.")
+            }
             try saveGitHubToken()
             try Store.prepare()
             try Store.write(settings, to: Store.config)
+            configured = true
             providerKey = ""
             checkKey()
             message = "Settings saved"
             days = settings.lookbackDays
+            if let pendingRun { try launch(pendingRun) }
         }
     }
 

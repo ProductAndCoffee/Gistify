@@ -4,6 +4,7 @@
 const { USAGE, parseCliArgs } = require('../lib/cli-args.js');
 const { DEFAULT_CONFIG_PATH, loadConfig } = require('../lib/config.js');
 const { runBookmarkJob } = require('../lib/runner.js');
+const { runRecordedCLI } = require('../lib/history.js');
 const { runDismissCommand, runRetryCommand } = require('../lib/commands.js');
 const { installSchedule, uninstallSchedule } = require('../lib/schedule.js');
 
@@ -58,19 +59,33 @@ async function main() {
     }
 
     if (cliArgs.command === 'retry') {
-      const config = loadConfig(cliArgs.configPath, { dryRun: false });
-      const res = await runRetryCommand({ config, url: cliArgs.targetUrl });
-      if (res.ok) {
-        process.stdout.write(`Saved ${res.key} -> ${res.summaryPath} (${res.tier}, git: ${res.gitStatus})\n`);
-      } else {
-        process.stderr.write(`Retry failed for ${res.key}: ${res.reason} (git: ${res.gitStatus})\n`);
-        process.exit(1);
-      }
+      const result = await runRecordedCLI({
+        cliArgs,
+        loadConfig: () => loadConfig(cliArgs.configPath, { dryRun: false }),
+        runJob: async ({ config, onLog = () => {}, onProgress = () => {} }) => {
+          onProgress({ phase: 'Retrying bookmark', processed: 0, total: 1 });
+          const res = await runRetryCommand({ config, url: cliArgs.targetUrl });
+          const message = res.ok
+            ? `Saved ${res.key} -> ${res.summaryPath} (${res.tier}, git: ${res.gitStatus})`
+            : `Retry failed for ${res.key}: ${res.reason} (git: ${res.gitStatus})`;
+          onLog(message);
+          (res.ok ? process.stdout : process.stderr).write(message + '\n');
+          return {
+            error: res.ok ? undefined : res.reason,
+            stats: { scanned: 1, saved: Number(res.ok), skipped: 0, retrying: 0, failed: Number(!res.ok),
+              gitStatus: res.gitStatus }
+          };
+        }
+      });
+      if (result.error) process.exitCode = 1;
       return;
     }
 
-    const config = loadConfig(cliArgs.configPath, { dryRun: cliArgs.dryRun });
-    await runBookmarkJob({ config, cliArgs });
+    await runRecordedCLI({
+      cliArgs,
+      loadConfig: () => loadConfig(cliArgs.configPath, { dryRun: cliArgs.dryRun }),
+      runJob: runBookmarkJob
+    });
   } catch (err) {
     process.stderr.write(`Error: ${err && err.message ? err.message : String(err)}\n`);
     process.exit(1);

@@ -7,9 +7,11 @@ Gistify is a single local app for the Firefox bookmark job. The built app includ
 1. Open `Gistify.app` and go to **Settings**.
 2. Use **Import CLI settings…** to keep an existing bookmark folder, model, checkout, and bookmark state. For a new setup, choose a Firefox profile containing `places.sqlite` and a local Git checkout. You can also clone a GitHub repository from Settings.
 3. Choose a provider and save its API key. **Test key** sends a short test request to the selected model. For a private HTTPS repository, you can save a GitHub token with **Contents: Read and write** access to that repository.
-4. Use **Run now** for a manual date window. Use **Enable schedule** for hourly intervals or a nightly run. If macOS asks, allow Gistify in System Settings. Scheduling uses the app's launch agent while you are signed in. If you already installed the old CLI schedule, disable that schedule when switching to the app.
+4. Use **Run now** for a manual date window. Use **Enable schedule** for hourly intervals or a nightly run. If macOS asks, allow Gistify in System Settings. Scheduling uses the app's launch agent while you are signed in. If you already have a CLI schedule enabled, you can keep using it and leave the app schedule paused.
 
-**Stop** lets the current bookmark finish and saves the work completed so far. **Restart** uses the last run's original date window and skips bookmarks the job already saved. The **Runs** page shows live output, past runs, and earlier CLI logs from the imported log directory. **Repository** shows the local summary index and links to the configured GitHub repository.
+On first use, **Run now** opens setup and prefills the default CLI configuration when available. Review the settings and use **Save settings and run** to start the selected date window.
+
+**Stop** lets the current bookmark finish and saves the work completed so far. **Restart** uses an app run's original date window and skips bookmarks the job already saved. **Runs** includes app runs, terminal runs, and the CLI scheduler's runs under the same macOS account, with live output and status. A CLI scheduler must point at the updated CLI to record full history. The app also shows older per-run logs from the default CLI log directory and any imported log directory, with the details available in each log. **Repository** shows the local summary index and links to the configured GitHub repository.
 
 App settings, schedule state, and run logs live in `~/Library/Application Support/Gistify`. The app stores provider credentials and optional repository-specific tokens in macOS Keychain.
 

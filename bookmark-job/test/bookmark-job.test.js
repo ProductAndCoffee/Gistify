@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { execFileSync } = require('node:child_process');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { DatabaseSync } = require('node:sqlite');
 
 const { parseCliArgs, resolveTimeWindow } = require('../lib/cli-args.js');
@@ -21,6 +21,7 @@ const { extractArticle } = require('../lib/extract.js');
 const { writeSummaryFile, buildMissedMarkdown } = require('../lib/repo.js');
 const { createRunLogger, pruneOldLogs } = require('../lib/logger.js');
 const { runBookmarkJob } = require('../lib/runner.js');
+const { runRecordedCLI } = require('../lib/history.js');
 const {
   acquireLock,
   checkConnectivity,
@@ -569,6 +570,116 @@ test('stopping a desktop run saves completed work and reports the remaining prog
     const committedIndex = execFileSync('git', ['show', 'HEAD:INDEX.md'], { cwd: repoPath, encoding: 'utf8' });
     assert.match(committedIndex, /Saved before stop/);
     assert.equal(fs.existsSync(path.join(tmpDir, 'run.lock')), false);
+  } finally {
+    db.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('a terminal run streams history and honors a stop request from the dashboard', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gistify-cli-history-'));
+  const { db, nowMs } = createMockPlacesDb(tmpDir);
+  const historyRoot = path.join(tmpDir, 'app-data');
+  const repoPath = path.join(tmpDir, 'repo');
+  const runsDir = path.join(historyRoot, 'Runs');
+  const config = {
+    firefoxProfilePath: tmpDir,
+    bookmarkFolder: 'Digest',
+    ignoreDomains: ['youtube.com'],
+    lookbackDays: 14,
+    repoPath,
+    provider: 'openai',
+    apiKey: 'synthetic-key',
+    topics: ['other'],
+    statePath: path.join(tmpDir, 'state.json'),
+    logDir: path.join(tmpDir, 'cli-logs')
+  };
+
+  try {
+    fs.mkdirSync(repoPath);
+    execFileSync('git', ['init', '-q'], { cwd: repoPath });
+    execFileSync('git', ['config', 'user.email', 'test@gistify.local'], { cwd: repoPath });
+    execFileSync('git', ['config', 'user.name', 'Gistify Test'], { cwd: repoPath });
+    const read = (dir, file) => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
+    const live = runRecordedCLI({
+      cliArgs: parseCliArgs(['--all']),
+      root: historyRoot,
+      now: new Date(nowMs),
+      loadConfig: () => config,
+      runJob: options => runBookmarkJob({
+        ...options,
+        deps: {
+          now: () => new Date(nowMs),
+          echo: false,
+          checkConnectivity: async () => true,
+          extractArticle: async () => ({ ok: true, textContent: 'A test article' }),
+          fetchImpl: async () => {
+            const [id] = fs.readdirSync(runsDir);
+            const dir = path.join(runsDir, id);
+            const metadata = read(dir, 'run.json');
+            assert.equal(metadata.id, id);
+            assert.equal(metadata.status, 'running');
+            assert.equal(metadata.source, 'cli');
+            assert.equal(metadata.trigger, 'manual');
+            assert.equal(metadata.windowLabel, 'all');
+            assert.equal(read(dir, 'progress.json').total, 4);
+            assert.match(fs.readFileSync(path.join(dir, 'console.log'), 'utf8'), /Trigger: manual/);
+            fs.writeFileSync(path.join(dir, 'stop'), '');
+            const content = JSON.stringify({ title: 'Saved before stop', topic: 'other', summary: 'Test summary' });
+            return Response.json({ choices: [{ message: { content } }] });
+          }
+        }
+      })
+    });
+    const result = await live;
+    const [id] = fs.readdirSync(runsDir);
+    const dir = path.join(runsDir, id);
+    const metadata = read(dir, 'run.json');
+    assert.equal(result.stopped, true);
+    assert.equal(metadata.status, 'stopped');
+    assert.equal(metadata.stats.saved, 1);
+    assert.equal(metadata.jobLog, result.logPath);
+    assert.ok(path.basename(result.logPath).includes(id));
+    assert.match(fs.readFileSync(path.join(dir, 'console.log'), 'utf8'), /\[STOPPED\]/);
+    assert.doesNotMatch(fs.readFileSync(path.join(dir, 'run.json'), 'utf8'), /synthetic-key/);
+  } finally {
+    db.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('the CLI scheduler invocation records finished runs and startup failures in app history', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gistify-cli-scheduled-history-'));
+  const { db } = createMockPlacesDb(tmpDir);
+  const configPath = path.join(tmpDir, 'config.json');
+  const historyRoot = path.join(tmpDir, 'app-data');
+  const runsDir = path.join(historyRoot, 'Runs');
+  const executable = path.join(__dirname, '..', 'bin', 'gistify-job.js');
+  const env = { ...process.env, GISTIFY_APP_DATA_DIR: historyRoot };
+
+  try {
+    fs.writeFileSync(configPath, JSON.stringify({
+      firefoxProfilePath: tmpDir,
+      bookmarkFolder: 'Digest',
+      statePath: path.join(tmpDir, 'state.json'),
+      logDir: path.join(tmpDir, 'logs')
+    }));
+    execFileSync(process.execPath, [executable, '--trigger', 'scheduled', '--config', configPath,
+      '--all', '--dry-run'], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const failed = spawnSync(process.execPath, [executable, '--trigger', 'scheduled',
+      '--config', path.join(tmpDir, 'missing.json')], { env });
+    assert.equal(failed.status, 1);
+
+    const records = fs.readdirSync(runsDir).map(id =>
+      JSON.parse(fs.readFileSync(path.join(runsDir, id, 'run.json'), 'utf8')));
+    assert.equal(records.length, 2);
+    assert.ok(records.every(run => run.source === 'cli' && run.trigger === 'scheduled' && run.endedAt));
+    const finished = records.find(run => run.status === 'completed');
+    assert.equal(finished.dryRun, true);
+    assert.match(fs.readFileSync(path.join(runsDir, finished.id, 'console.log'), 'utf8'), /DRY RUN/);
+    const failure = records.find(run => run.status === 'failed');
+    assert.match(failure.note, /Config file not found/);
+    assert.match(fs.readFileSync(path.join(runsDir, failure.id, 'console.log'), 'utf8'), /\[ERROR\]/);
   } finally {
     db.close();
     fs.rmSync(tmpDir, { recursive: true, force: true });
