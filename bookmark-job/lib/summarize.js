@@ -60,7 +60,6 @@ async function summarizeArticle({
       { role: 'system', content: buildSystemPrompt(topics) },
       { role: 'user', content: `Please summarize the following article:\n\n${truncatedText}` }
     ],
-    temperature: 0.3,
     response_format: { type: 'json_object' }
   };
 
