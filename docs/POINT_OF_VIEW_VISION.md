@@ -1,5 +1,7 @@
 # Gistify Point of View Product Vision and Technical Design
 
+> **AI disclosure** — AI generates the points of view on this page using several sources from the internet.
+
 Gistify turns a personal bookmark archive into a place to develop opinions. Open one private URL on desktop or mobile to see two sections. **Living Point of View** develops a considered position using evidence from within one topic. **Spiky POV** draws on the whole archive to make an original, defensible argument that depends on ideas from different topics. The articles show up as evidence behind each position. The main thing to read is the argument.
 
 Today, the Firefox extension and bookmark job already write structured Markdown to the same knowledge base. Each note carries a source URL, a capture date, a topic, tags, and summary sections. The proposed synthesis job and website build on those notes. [Current Gistify specification](TECHNO_FUNCTIONAL.md)
@@ -29,6 +31,8 @@ The job looks across capture dates for shared mechanisms, conflicting assumption
 ### Website and access
 
 The signed-in home page has two sections. Living Point of View lists topics and their active questions, with an indicator for substantive changes. Spiky POV shows a small set of current takes, with links to their full arguments. Both experiences put the position and implication first, with evidence and revisions available on demand.
+
+Show the AI disclosure above the generated content on the home page, topic pages, and individual POV pages.
 
 | URL | Content |
 | --- | --- |
