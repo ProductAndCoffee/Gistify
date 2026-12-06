@@ -521,6 +521,60 @@ test('runBookmarkJob commits completed bookmarks before rethrowing a fatal provi
   }
 });
 
+test('stopping a desktop run saves completed work and reports the remaining progress', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gistify-cancel-'));
+  const repoPath = path.join(tmpDir, 'repo');
+  const statePath = path.join(tmpDir, 'state.json');
+  const { db, nowMs } = createMockPlacesDb(tmpDir);
+  try {
+    fs.mkdirSync(repoPath);
+    execFileSync('git', ['init', '-q'], { cwd: repoPath });
+    execFileSync('git', ['config', 'user.email', 'test@gistify.local'], { cwd: repoPath });
+    execFileSync('git', ['config', 'user.name', 'Gistify Test'], { cwd: repoPath });
+    const config = {
+      firefoxProfilePath: tmpDir,
+      bookmarkFolder: 'Digest',
+      ignoreDomains: ['youtube.com'],
+      lookbackDays: 14,
+      repoPath,
+      provider: 'openai',
+      apiKey: 'mock-key',
+      topics: ['other'],
+      statePath,
+      logDir: path.join(tmpDir, 'logs')
+    };
+    let stopRequested = false;
+    const progress = [];
+    const result = await runBookmarkJob({
+      config,
+      cliArgs: parseCliArgs([]),
+      shouldStop: () => stopRequested,
+      onProgress: event => progress.push(event),
+      deps: {
+        now: () => new Date(nowMs),
+        echo: false,
+        checkConnectivity: async () => true,
+        extractArticle: async () => ({ ok: true, textContent: 'Article text' }),
+        fetchImpl: async () => {
+          stopRequested = true;
+          const content = JSON.stringify({ title: 'Saved before stop', topic: 'other', summary: 'Test summary' });
+          return Response.json({ choices: [{ message: { content } }] });
+        }
+      }
+    });
+    assert.equal(result.stopped, true);
+    assert.equal(result.stats.saved, 1);
+    assert.deepEqual(progress.at(-1), { phase: 'Saving results', processed: 1, total: 3 });
+    assert.equal(loadState(statePath)['https://flaky.example/post'].status, 'done');
+    const committedIndex = execFileSync('git', ['show', 'HEAD:INDEX.md'], { cwd: repoPath, encoding: 'utf8' });
+    assert.match(committedIndex, /Saved before stop/);
+    assert.equal(fs.existsSync(path.join(tmpDir, 'run.lock')), false);
+  } finally {
+    db.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 test('Phase 2: lockfile prevents overlap and clears stale locks; offline check exits cleanly', async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gistify-lock-'));
   const lockPath = path.join(tmpDir, 'run.lock');

@@ -21,6 +21,10 @@
 3. Click **Load Temporary Add-on...** and select [manifest.json](manifest.json).
 4. Open Gistify's **Settings** page to enter your LLM API key and a fine-grained GitHub Personal Access Token scoped to your private summaries repository (`Contents: Read and write`).
 
+## macOS Dashboard
+
+The standalone Gistify app manages bookmark runs, scheduling, logs, and credentials. See the [macOS app setup and build instructions](mac-app/README.md).
+
 ## Running Tests
 
 ```bash

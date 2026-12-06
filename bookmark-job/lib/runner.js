@@ -37,6 +37,9 @@ const {
 async function runBookmarkJob({
   config,
   cliArgs,
+  shouldStop = () => false,
+  onProgress = () => {},
+  windowReferenceTime,
   deps = {}
 }) {
   const now = deps.now ? deps.now() : new Date();
@@ -52,14 +55,15 @@ async function runBookmarkJob({
   const echo = deps.echo !== undefined ? deps.echo : true;
 
   const bookmarkFolder = cliArgs.folder !== undefined ? cliArgs.folder : config.bookmarkFolder;
-  const window = resolveTimeWindow(cliArgs, config.lookbackDays, now);
+  const window = resolveTimeWindow(cliArgs, config.lookbackDays, windowReferenceTime ?? now);
   const scopeLabel = bookmarkFolder ? `folder "${bookmarkFolder}"` : 'all folders';
 
   const logger = createRunLogger({
     logDir: config.logDir,
     retentionDays: config.logRetentionDays,
     echo,
-    now
+    now,
+    secret: config.apiKey
   });
 
   logger.write(`=== Gistify Bookmark Job ===`);
@@ -98,6 +102,7 @@ async function runBookmarkJob({
         return { stats, offline: true, logPath: logInfo.logPath };
       }
     }
+    onProgress({ phase: 'Reading Firefox bookmarks', processed: 0, total: 0 });
     const queryResult = queryBookmarks({
       profilePath: config.firefoxProfilePath,
       bookmarkFolder,
@@ -144,7 +149,8 @@ async function runBookmarkJob({
       return { stats, candidates, logPath: logInfo.logPath };
     }
 
-    if (candidates.length > 0) {
+    let stopped = shouldStop();
+    if (candidates.length > 0 && !stopped) {
       const pullRes = gitPullFn(config.repoPath);
       if (!pullRes.ok) {
         logger.write(`[WARN] git pull --rebase failed: ${pullRes.note}`);
@@ -153,10 +159,23 @@ async function runBookmarkJob({
 
     let stateChanged = false;
     let fatalProviderError;
+    let processed = 0;
     const summaryFiles = [];
     const seenKeysInRun = new Set();
 
     for (const item of candidates) {
+      if (stopped || shouldStop()) {
+        stopped = true;
+        logger.write('[STOPPED] Saving completed work.');
+        break;
+      }
+      onProgress({
+        phase: 'Processing bookmark',
+        title: item.title,
+        processed,
+        total: candidates.length
+      });
+      processed += 1;
       if (seenKeysInRun.has(item.key)) {
         stats.skipped += 1;
         logger.write(`[SKIPPED] ${item.url} (duplicate in batch)`);
@@ -269,6 +288,7 @@ async function runBookmarkJob({
       }
     }
 
+    onProgress({ phase: 'Saving results', processed, total: candidates.length });
     if (stateChanged) {
       saveState(config.statePath, state);
       writeMissedFile(config.repoPath, state, MAX_RETRY_ATTEMPTS);
@@ -285,7 +305,7 @@ async function runBookmarkJob({
       if (summaryFiles.length > 0) files.push(GITHUB_INDEX_PATH);
       const gitRes = gitCommitPushFn(config.repoPath, commitMsg, files);
       stats.gitStatus = gitRes.note;
-    } else if (!fatalProviderError) {
+    } else if (!fatalProviderError && !stopped) {
       stats.gitStatus = gitRetryPushFn(config.repoPath).note;
     }
 
@@ -294,7 +314,10 @@ async function runBookmarkJob({
       `Summary: scanned=${stats.scanned} saved=${stats.saved} skipped=${stats.skipped} retrying=${stats.retrying} failed=${stats.failed} git="${stats.gitStatus}" duration=${durationSec}s`
     );
 
-    if (fatalProviderError) throw fatalProviderError;
+    if (fatalProviderError) {
+      fatalProviderError.runResult = { stats, logPath: logger.logPath };
+      throw fatalProviderError;
+    }
 
     if (config.notifyOnActivity && (stats.saved > 0 || stats.newMisses > 0)) {
       const msg = formatNotificationMessage({
@@ -305,7 +328,7 @@ async function runBookmarkJob({
     }
 
     const logInfo = logger.flush();
-    return { stats, logPath: logInfo.logPath };
+    return { stats, stopped, logPath: logInfo.logPath };
   } catch (err) {
     logger.write(`[ERROR] ${err && err.message ? err.message : String(err)}`);
     logger.flush();

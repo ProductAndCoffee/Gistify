@@ -31,7 +31,7 @@ function expandHome(inputPath) {
   return inputPath;
 }
 
-function loadConfig(configPathArg, { dryRun = false } = {}) {
+function loadConfig(configPathArg, { dryRun = false, apiKey = undefined } = {}) {
   const configPath = expandHome(configPathArg || DEFAULT_CONFIG_PATH);
 
   if (!fs.existsSync(configPath)) {
@@ -63,7 +63,7 @@ function loadConfig(configPathArg, { dryRun = false } = {}) {
     basePath: GistifyMarkdown.sanitizeBasePath(raw.basePath || 'summaries'),
     provider: providerKey,
     model: String(raw.model || '').trim() || PROVIDERS[providerKey].model,
-    apiKey: String(raw.apiKey || '').trim(),
+    apiKey: String(apiKey ?? raw.apiKey ?? '').trim(),
     topics: normalizeTopics(raw.topics),
     fallbackReader: String(raw.fallbackReader || 'none').trim(),
     logRetentionDays,
